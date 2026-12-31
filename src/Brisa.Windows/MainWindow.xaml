@@ -1,0 +1,39 @@
+<Window x:Class="Brisa.Windows.MainWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
+        Title="Brisa" Width="1440" Height="900" MinWidth="900" MinHeight="600"
+        WindowStartupLocation="CenterScreen" Background="{DynamicResource WindowBackground}">
+  <DockPanel LastChildFill="True">
+    <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBackground}"
+            BorderBrush="#E3E7ED" BorderThickness="0,0,0,1" Padding="12,8">
+      <Grid>
+        <Grid.ColumnDefinitions>
+          <ColumnDefinition Width="Auto"/>
+          <ColumnDefinition Width="*"/>
+          <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+          <Button Content="‹" Width="38" Click="Back_Click" ToolTip="Voltar"/>
+          <Button Content="›" Width="38" Click="Forward_Click" ToolTip="Avançar"/>
+          <Button Content="↻" Width="38" Click="Reload_Click" ToolTip="Recarregar"/>
+        </StackPanel>
+        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
+          <Button Content="Inscrições" Tag="https://www.youtube.com/feed/subscriptions" Click="Tab_Click"/>
+          <Button Content="Assistir mais tarde" Tag="https://www.youtube.com/playlist?list=WL" Click="Tab_Click"/>
+          <Button Content="Indicações" Tag="https://www.youtube.com/" Click="Tab_Click"/>
+          <Button Content="Histórico" Tag="https://www.youtube.com/feed/history" Click="Tab_Click"/>
+          <Button Content="Playlists" Tag="https://www.youtube.com/feed/playlists" Click="Tab_Click"/>
+          <Button Content="Canais" Tag="https://www.youtube.com/feed/channels" Click="Tab_Click"/>
+          <Button Content="Música" Tag="https://music.youtube.com/" Click="Tab_Click"/>
+        </StackPanel>
+        <StackPanel Grid.Column="2" Orientation="Horizontal">
+          <Button Content="Cinema" Click="Cinema_Click"/>
+          <Button Content="Tema" Click="Theme_Click"/>
+          <Button Content="⚙" Click="Settings_Click" ToolTip="Configurações"/>
+        </StackPanel>
+      </Grid>
+    </Border>
+    <wv2:WebView2 x:Name="Browser" DefaultBackgroundColor="#101114"/>
+  </DockPanel>
+</Window>
