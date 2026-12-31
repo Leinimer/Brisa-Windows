@@ -12,6 +12,7 @@ DefaultDirName={autopf}\Brisa
 DefaultGroupName=Brisa
 OutputDir=..\dist
 OutputBaseFilename=Brisa-Windows-Setup-{#AppVersion}
+ArchitecturesAllowed=x64
 ArchitecturesInstallIn64BitMode=x64
 Compression=lzma2
 SolidCompression=yes
@@ -30,4 +31,5 @@ Name: "{autodesktop}\Brisa"; Filename: "{app}\{#AppExeName}"; Tasks: desktopicon
 Name: "desktopicon"; Description: "Criar atalho na área de trabalho"; GroupDescription: "Atalhos adicionais:"
 
 [Run]
+Filename: "{app}\MicrosoftEdgeWebView2Setup.exe"; Parameters: "/silent /install"; StatusMsg: "Instalando o Microsoft Edge WebView2 Runtime..."; Flags: runhidden waituntilterminated
 Filename: "{app}\{#AppExeName}"; Description: "Abrir Brisa"; Flags: postinstall nowait skipifsilent
