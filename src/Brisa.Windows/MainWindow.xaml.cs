@@ -298,10 +298,20 @@ public partial class MainWindow : Window
         var light = _settings.LightTheme ? "true" : "false";
         var showRecommendations = _settings.HideRecommendations ? "false" : "true";
 
+        var values = new Dictionary<string, string>
+        {
+            ["aSeguir"] = Text("A seguir", "Up next", "A continuación"),
+            ["sair"] = Text("Sair do modo cinema (Esc)", "Exit cinema mode (Esc)", "Salir del modo cine (Esc)"),
+            ["voltar"] = Text("Voltar 10 segundos (←)", "Back 10 seconds (←)", "Atrás 10 segundos (←)"),
+            ["tocar"] = Text("Tocar ou pausar (espaço)", "Play or pause (space)", "Reproducir o pausar (espacio)"),
+            ["avancar"] = Text("Avançar 10 segundos (→)", "Forward 10 seconds (→)", "Adelante 10 segundos (→)")
+        };
+
         try
         {
             await view.ExecuteScriptAsync($"window.telaTema && window.telaTema({light});");
             await view.ExecuteScriptAsync($"window.telaRecomendacoes && window.telaRecomendacoes({showRecommendations});");
+            await view.ExecuteScriptAsync($"window.telaIdioma && window.telaIdioma({JsonSerializer.Serialize(values)});");
             view.ZoomFactor = _settings.Zoom;
         }
         catch { }
