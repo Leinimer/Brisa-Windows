@@ -44,6 +44,7 @@ jobs:
       - name: Build installer
         shell: pwsh
         run: |
+          New-Item -ItemType Directory -Force -Path dist | Out-Null
           $programFilesX86 = [Environment]::GetFolderPath('ProgramFilesX86')
           $compiler = Join-Path $programFilesX86 'Inno Setup 6\ISCC.exe'
           & $compiler /Qp installer/Brisa.iss
