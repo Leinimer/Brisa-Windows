@@ -11,8 +11,8 @@
   --tela-texto: #f5f5f7;
   --tela-texto-2: rgba(235,235,245,.6);
   --tela-raio: 14px;
-  --tela-fonte: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Helvetica Neue", sans-serif;
-  --tela-fonte-titulo: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Helvetica Neue", sans-serif;
+  --tela-fonte: "Segoe UI Variable", "Segoe UI", Arial, sans-serif;
+  --tela-fonte-titulo: "Segoe UI Variable Display", "Segoe UI Variable", "Segoe UI", Arial, sans-serif;
 
   /* cores do próprio YouTube, puxadas pro escuro da Apple */
   --yt-spec-base-background: var(--tela-fundo) !important;
