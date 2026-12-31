@@ -69,29 +69,32 @@ public partial class MainWindow : Window
             "window.chrome.webview.postMessage(msg)");
 
         var cssJson = JsonSerializer.Serialize(css);
-        var script = $"""
-            (() => {{
+        var scriptTemplate = """
+            (() => {
               const host = location.hostname.toLowerCase();
-              if (host === 'music.youtube.com') {{
+              if (host === 'music.youtube.com') {
                 const s = document.createElement('style');
-                s.textContent = 'html, body, * {{ scrollbar-width:none !important; }} ::-webkit-scrollbar {{ display:none !important; width:0 !important; height:0 !important; }}';
+                s.textContent = 'html, body, * { scrollbar-width:none !important; } ::-webkit-scrollbar { display:none !important; width:0 !important; height:0 !important; }';
                 (document.head || document.documentElement).appendChild(s);
                 return;
-              }}
-              if (!/(^|\.)youtube\.com$/.test(host)) return;
+              }
+              if (!/(^|\\.)youtube\\.com$/.test(host)) return;
               const TELA_CLARO = false;
               const TELA_SEM_REC = false;
-              const TELA_TEXTOS = {{
+              const TELA_TEXTOS = {
                 aSeguir: 'A seguir',
                 sair: 'Sair do modo cinema (Esc)',
                 voltar: 'Voltar 10 segundos (←)',
                 tocar: 'Tocar ou pausar (espaço)',
                 avancar: 'Avançar 10 segundos (→)'
-              }};
-              const TELA_CSS = {cssJson};
-              {js}
-            }})();
+              };
+              const TELA_CSS = __BRISA_CSS_JSON__;
+              __BRISA_PAGE_SCRIPT__
+            })();
             """;
+        var script = scriptTemplate
+            .Replace("__BRISA_CSS_JSON__", cssJson, StringComparison.Ordinal)
+            .Replace("__BRISA_PAGE_SCRIPT__", js, StringComparison.Ordinal);
 
         await Browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
     }
