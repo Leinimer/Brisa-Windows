@@ -1,15 +1,35 @@
 using Microsoft.Web.WebView2.Core;
+using Microsoft.Web.WebView2.Wpf;
 using System.Diagnostics;
+using System.Globalization;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Input;
 using System.Windows.Media;
 
 namespace Brisa.Windows;
 
 public partial class MainWindow : Window
 {
-    private bool _isDark = true;
+    private sealed record Section(string Key, string Route);
+
+    private static readonly Section[] Sections =
+    [
+        new("subscriptions", "https://www.youtube.com/feed/subscriptions"),
+        new("watchlater", "https://www.youtube.com/playlist?list=WL"),
+        new("recommendations", "https://www.youtube.com/"),
+        new("history", "https://www.youtube.com/feed/history"),
+        new("playlists", "https://www.youtube.com/feed/playlists"),
+        new("channels", "https://www.youtube.com/feed/channels"),
+        new("music", "https://music.youtube.com/")
+    ];
+
+    private readonly Dictionary<string, WebView2> _pages = new(StringComparer.Ordinal);
+    private CoreWebView2Environment? _environment;
+    private WebView2? _activeBrowser;
+    private string _activeSection = "subscriptions";
+    private BrisaSettings _settings = BrisaSettings.Load();
     private bool _cinema;
     private WindowStyle _previousStyle;
     private WindowState _previousState;
@@ -19,41 +39,84 @@ public partial class MainWindow : Window
     {
         InitializeComponent();
         Loaded += async (_, _) => await InitializeBrowserAsync();
+        BrowserHost.SizeChanged += (_, _) => ApplyPageLayoutToAll();
+        ApplyThemeResources();
+        TranslateInterface();
+        UpdateTabHighlight();
     }
 
     private async Task InitializeBrowserAsync()
     {
         try
         {
-            var dataPath = Path.Combine(
+            var profilePath = Path.Combine(
                 Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
                 "Brisa-Windows", "WebView2");
-            Directory.CreateDirectory(dataPath);
+            Directory.CreateDirectory(profilePath);
 
-            var environment = await CoreWebView2Environment.CreateAsync(userDataFolder: dataPath);
-            await Browser.EnsureCoreWebView2Async(environment);
-
-            var core = Browser.CoreWebView2;
-            core.Settings.AreDefaultContextMenusEnabled = true;
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreDevToolsEnabled = true;
-            core.Settings.IsZoomControlEnabled = true;
-            core.WebMessageReceived += Browser_WebMessageReceived;
-            core.NewWindowRequested += Browser_NewWindowRequested;
-            core.NavigationStarting += Browser_NavigationStarting;
-
-            await InstallBrisaScriptsAsync();
-            Browser.Source = new Uri("https://www.youtube.com/feed/subscriptions");
+            _environment = await CoreWebView2Environment.CreateAsync(userDataFolder: profilePath);
+            await SwitchSectionAsync("subscriptions");
+            await PreloadConfiguredSectionsAsync();
         }
         catch (Exception ex)
         {
             MessageBox.Show(
-                $"Não foi possível iniciar o navegador integrado.\n\n{ex.Message}",
+                $"O Brisa não conseguiu iniciar o navegador integrado.\n\n{ex.Message}",
                 "Brisa — erro de inicialização", MessageBoxButton.OK, MessageBoxImage.Error);
         }
     }
 
-    private async Task InstallBrisaScriptsAsync()
+    private async Task<WebView2> CreatePageAsync(Section section)
+    {
+        if (_environment is null)
+            throw new InvalidOperationException("O ambiente do WebView2 ainda não foi inicializado.");
+
+        var view = new WebView2
+        {
+            Visibility = Visibility.Collapsed,
+            DefaultBackgroundColor = _settings.LightTheme
+                ? System.Drawing.Color.FromArgb(255, 245, 245, 247)
+                : System.Drawing.Color.FromArgb(255, 10, 10, 13),
+            ZoomFactor = _settings.Zoom
+        };
+
+        BrowserHost.Children.Add(view);
+        _pages.Add(section.Key, view);
+
+        try
+        {
+            await view.EnsureCoreWebView2Async(_environment);
+            var core = view.CoreWebView2;
+            core.Settings.AreDefaultContextMenusEnabled = true;
+            core.Settings.IsStatusBarEnabled = false;
+#if DEBUG
+            core.Settings.AreDevToolsEnabled = true;
+#else
+            core.Settings.AreDevToolsEnabled = false;
+#endif
+            core.Settings.IsZoomControlEnabled = true;
+            core.NewWindowRequested += (_, e) => HandleNewWindow(view, e);
+            core.NavigationStarting += (_, e) => HandleNavigationStarting(e);
+            core.WebMessageReceived += (_, e) => HandleWebMessage(view, e);
+            core.NavigationCompleted += async (_, _) =>
+            {
+                await ApplyPagePreferencesAsync(view);
+                await ApplyPageLayoutAsync(view);
+            };
+
+            await InstallBrisaScriptsAsync(view);
+            view.Source = new Uri(section.Route);
+            return view;
+        }
+        catch
+        {
+            BrowserHost.Children.Remove(view);
+            _pages.Remove(section.Key);
+            throw;
+        }
+    }
+
+    private async Task InstallBrisaScriptsAsync(WebView2 view)
     {
         var webFolder = Path.Combine(AppContext.BaseDirectory, "web");
         var cssPath = Path.Combine(webFolder, "estilo.css");
@@ -64,12 +127,23 @@ public partial class MainWindow : Window
 
         var css = await File.ReadAllTextAsync(cssPath);
         var js = await File.ReadAllTextAsync(jsPath);
+
+        // Adaptar a ponte original WKWebView para o canal de mensagens do WebView2.
         js = js.Replace(
             "window.webkit.messageHandlers.tela.postMessage(msg)",
-            "window.chrome.webview.postMessage(msg)");
+            "window.chrome.webview.postMessage(msg)",
+            StringComparison.Ordinal);
 
-        var cssJson = JsonSerializer.Serialize(css);
-        var scriptTemplate = """
+        var values = new Dictionary<string, string>
+        {
+            ["aSeguir"] = Text("A seguir", "Up next", "A continuación"),
+            ["sair"] = Text("Sair do modo cinema (Esc)", "Exit cinema mode (Esc)", "Salir del modo cine (Esc)"),
+            ["voltar"] = Text("Voltar 10 segundos (←)", "Back 10 seconds (←)", "Atrás 10 segundos (←)"),
+            ["tocar"] = Text("Tocar ou pausar (espaço)", "Play or pause (space)", "Reproducir o pausar (espacio)"),
+            ["avancar"] = Text("Avançar 10 segundos (→)", "Forward 10 seconds (→)", "Adelante 10 segundos (→)")
+        };
+
+        var template = """
             (() => {
               const host = location.hostname.toLowerCase();
               if (host === 'music.youtube.com') {
@@ -78,139 +152,430 @@ public partial class MainWindow : Window
                 (document.head || document.documentElement).appendChild(s);
                 return;
               }
-              if (!/(^|\\.)youtube\\.com$/.test(host)) return;
-              const TELA_CLARO = false;
-              const TELA_SEM_REC = false;
-              const TELA_TEXTOS = {
-                aSeguir: 'A seguir',
-                sair: 'Sair do modo cinema (Esc)',
-                voltar: 'Voltar 10 segundos (←)',
-                tocar: 'Tocar ou pausar (espaço)',
-                avancar: 'Avançar 10 segundos (→)'
-              };
-              const TELA_CSS = __BRISA_CSS_JSON__;
-              __BRISA_PAGE_SCRIPT__
+              if (!/(^|\.)youtube\.com$/.test(host)) return;
+              const TELA_CLARO = __BRISA_LIGHT__;
+              const TELA_SEM_REC = __BRISA_HIDE_RECOMMENDATIONS__;
+              const TELA_TEXTOS = __BRISA_TEXTS__;
+              const TELA_CSS = __BRISA_CSS__;
+              __BRISA_JS__
             })();
             """;
-        var script = scriptTemplate
-            .Replace("__BRISA_CSS_JSON__", cssJson, StringComparison.Ordinal)
-            .Replace("__BRISA_PAGE_SCRIPT__", js, StringComparison.Ordinal);
 
-        await Browser.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
+        var script = template
+            .Replace("__BRISA_LIGHT__", _settings.LightTheme ? "true" : "false", StringComparison.Ordinal)
+            .Replace("__BRISA_HIDE_RECOMMENDATIONS__", _settings.HideRecommendations ? "true" : "false", StringComparison.Ordinal)
+            .Replace("__BRISA_TEXTS__", JsonSerializer.Serialize(values), StringComparison.Ordinal)
+            .Replace("__BRISA_CSS__", JsonSerializer.Serialize(css), StringComparison.Ordinal)
+            .Replace("__BRISA_JS__", js, StringComparison.Ordinal);
+
+        await view.CoreWebView2.AddScriptToExecuteOnDocumentCreatedAsync(script);
     }
 
-    private void Browser_NewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
+    private async Task SwitchSectionAsync(string key)
+    {
+        var section = Sections.FirstOrDefault(x => x.Key == key);
+        if (section is null) return;
+
+        if (_cinema) ExitCinema();
+
+        if (_activeBrowser is not null && !ReferenceEquals(_activeBrowser, _pages.GetValueOrDefault(key)))
+        {
+            try
+            {
+                await _activeBrowser.ExecuteScriptAsync(
+                    "(()=>{const p=document.getElementById('movie_player');if(p&&p.pauseVideo)p.pauseVideo();document.querySelectorAll('video').forEach(v=>{if(!v.paused)v.pause();});})();");
+            }
+            catch { }
+        }
+
+        if (!_pages.TryGetValue(key, out var view))
+            view = await CreatePageAsync(section);
+
+        foreach (var page in _pages.Values) page.Visibility = Visibility.Collapsed;
+        view.Visibility = Visibility.Visible;
+        _activeBrowser = view;
+        _activeSection = key;
+        UpdateTabHighlight();
+
+        await ApplyPagePreferencesAsync(view);
+        await ApplyPageLayoutAsync(view);
+    }
+
+    private async Task PreloadConfiguredSectionsAsync()
+    {
+        if (_settings.PreloadMode == "off") return;
+
+        var toPreload = _settings.PreloadMode == "all"
+            ? Sections
+            : Sections.Take(4).ToArray();
+
+        foreach (var section in toPreload)
+        {
+            if (_pages.ContainsKey(section.Key)) continue;
+            try { await CreatePageAsync(section); }
+            catch { /* Falha em uma aba não deve interromper as demais. */ }
+        }
+    }
+
+    private void HandleNewWindow(WebView2 source, CoreWebView2NewWindowRequestedEventArgs e)
     {
         e.Handled = true;
         if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)) return;
-        if (IsInternalHost(uri.Host)) Browser.CoreWebView2.Navigate(uri.ToString());
+
+        if (IsInternalHost(uri.Host)) source.CoreWebView2.Navigate(uri.ToString());
         else OpenExternal(uri);
     }
 
-    private void Browser_NavigationStarting(object? sender, CoreWebView2NavigationStartingEventArgs e)
+    private static void HandleNavigationStarting(CoreWebView2NavigationStartingEventArgs e)
     {
-        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri)) return;
-        if (uri.Scheme is not ("http" or "https")) e.Cancel = true;
+        if (!Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri))
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        if (uri.Scheme is not ("http" or "https"))
+        {
+            e.Cancel = true;
+            return;
+        }
+
+        if (!IsInternalHost(uri.Host))
+        {
+            e.Cancel = true;
+            OpenExternal(uri);
+        }
     }
 
     private static bool IsInternalHost(string host)
     {
-        var allowed = new[] { "youtube.com", "google.com", "google.com.br", "gstatic.com",
-            "googleusercontent.com", "youtube-nocookie.com", "ytimg.com", "googlevideo.com", "gg.google.com" };
+        var allowed = new[]
+        {
+            "youtube.com", "google.com", "google.com.br", "gstatic.com",
+            "googleusercontent.com", "youtube-nocookie.com", "ytimg.com",
+            "googlevideo.com", "gg.google.com"
+        };
+
         host = host.ToLowerInvariant();
-        return allowed.Any(domain => host == domain || host.EndsWith("." + domain, StringComparison.Ordinal));
+        return allowed.Any(domain =>
+            host == domain || host.EndsWith("." + domain, StringComparison.Ordinal));
     }
 
     private static void OpenExternal(Uri uri)
     {
         if (uri.Scheme is not ("http" or "https" or "mailto")) return;
+
         try { Process.Start(new ProcessStartInfo(uri.ToString()) { UseShellExecute = true }); }
         catch { }
     }
 
-    private void Browser_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
+    private void HandleWebMessage(WebView2 source, CoreWebView2WebMessageReceivedEventArgs e)
     {
+        if (!ReferenceEquals(source, _activeBrowser)) return;
+
         try
         {
             using var json = JsonDocument.Parse(e.WebMessageAsJson);
             if (!json.RootElement.TryGetProperty("acao", out var actionElement)) return;
+
             switch (actionElement.GetString())
             {
-                case "sairCinema": SetCinema(false); break;
-                case "telaCheia":
-                    WindowState = WindowState == WindowState.Maximized ? WindowState.Normal : WindowState.Maximized;
+                case "sairCinema":
+                    ExitCinema();
                     break;
-                case "controles": break;
+                case "telaCheia":
+                    WindowState = WindowState == WindowState.Maximized
+                        ? WindowState.Normal : WindowState.Maximized;
+                    break;
             }
         }
         catch (JsonException) { }
     }
 
+    private async Task ApplyPagePreferencesAsync(WebView2 view)
+    {
+        if (view.CoreWebView2 is null) return;
+        var light = _settings.LightTheme ? "true" : "false";
+        var showRecommendations = _settings.HideRecommendations ? "false" : "true";
+
+        try
+        {
+            await view.ExecuteScriptAsync($"window.telaTema && window.telaTema({light});");
+            await view.ExecuteScriptAsync($"window.telaRecomendacoes && window.telaRecomendacoes({showRecommendations});");
+            view.ZoomFactor = _settings.Zoom;
+        }
+        catch { }
+    }
+
+    private async Task ApplyPageLayoutAsync(WebView2 view)
+    {
+        if (view.CoreWebView2 is null || BrowserHost.ActualWidth <= 0) return;
+
+        var columns = Math.Clamp(
+            (int)Math.Floor((BrowserHost.ActualWidth - 112 + 40) / 420),
+            1, 6);
+        var top = Math.Max(48, Toolbar.ActualHeight);
+        var script = string.Format(
+            CultureInfo.InvariantCulture,
+            "document.documentElement.style.setProperty('--tela-colunas','{0}');" +
+            "document.documentElement.style.setProperty('--tela-topo','{1}px');",
+            columns, top);
+
+        try { await view.ExecuteScriptAsync(script); }
+        catch { }
+    }
+
+    private void ApplyPageLayoutToAll()
+    {
+        foreach (var view in _pages.Values) _ = ApplyPageLayoutAsync(view);
+    }
+
+    private async void Tab_Click(object sender, RoutedEventArgs e)
+    {
+        if (sender is not Button { Tag: string key }) return;
+        try { await SwitchSectionAsync(key); }
+        catch (Exception ex)
+        {
+            MessageBox.Show($"Não foi possível abrir esta seção.\n\n{ex.Message}",
+                "Brisa", MessageBoxButton.OK, MessageBoxImage.Warning);
+        }
+    }
+
     private void Back_Click(object sender, RoutedEventArgs e)
     {
-        if (Browser.CoreWebView2?.CanGoBack == true) Browser.CoreWebView2.GoBack();
+        if (_activeBrowser?.CoreWebView2?.CanGoBack == true)
+            _activeBrowser.CoreWebView2.GoBack();
     }
+
     private void Forward_Click(object sender, RoutedEventArgs e)
     {
-        if (Browser.CoreWebView2?.CanGoForward == true) Browser.CoreWebView2.GoForward();
-    }
-    private void Reload_Click(object sender, RoutedEventArgs e) => Browser.CoreWebView2?.Reload();
-
-    private void Tab_Click(object sender, RoutedEventArgs e)
-    {
-        if (sender is Button { Tag: string address } && Uri.TryCreate(address, UriKind.Absolute, out var uri))
-            Browser.Source = uri;
+        if (_activeBrowser?.CoreWebView2?.CanGoForward == true)
+            _activeBrowser.CoreWebView2.GoForward();
     }
 
-    private void Cinema_Click(object sender, RoutedEventArgs e)
+    private void Reload_Click(object sender, RoutedEventArgs e) => _activeBrowser?.CoreWebView2?.Reload();
+    private void Search_Click(object sender, RoutedEventArgs e) => SearchYouTube();
+
+    private void SearchBox_KeyDown(object sender, KeyEventArgs e)
     {
-        if (!_cinema && Browser.Source?.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase) == true)
-        {
-            _ = Browser.ExecuteScriptAsync("window.telaCinema && window.telaCinema(true);");
-            SetCinema(true);
-        }
-        else
-        {
-            _ = Browser.ExecuteScriptAsync("window.telaCinema && window.telaCinema(false);");
-            SetCinema(false);
-        }
+        if (e.Key == Key.Enter) SearchYouTube();
     }
 
-    private void SetCinema(bool enabled)
+    private void SearchYouTube()
     {
-        if (_cinema == enabled) return;
-        _cinema = enabled;
-        if (enabled)
+        var query = SearchBox.Text.Trim();
+        if (query.Length == 0 || _activeBrowser is null) return;
+        _activeBrowser.CoreWebView2.Navigate(
+            "https://www.youtube.com/results?search_query=" + Uri.EscapeDataString(query));
+    }
+
+    private async void Cinema_Click(object sender, RoutedEventArgs e)
+    {
+        if (_activeBrowser?.Source is null ||
+            !_activeBrowser.Source.Host.EndsWith("youtube.com", StringComparison.OrdinalIgnoreCase) ||
+            _activeBrowser.Source.AbsolutePath != "/watch")
         {
-            _previousStyle = WindowStyle;
-            _previousState = WindowState;
-            _previousBounds = RestoreBounds;
-            WindowStyle = WindowStyle.None;
-            WindowState = WindowState.Maximized;
+            MessageBox.Show("Abra um vídeo do YouTube antes de ativar o modo cinema.",
+                "Brisa — modo cinema", MessageBoxButton.OK, MessageBoxImage.Information);
+            return;
         }
-        else
+
+        if (!_cinema)
         {
-            WindowState = WindowState.Normal;
-            WindowStyle = _previousStyle == WindowStyle.None ? WindowStyle.SingleBorderWindow : _previousStyle;
-            if (_previousState == WindowState.Maximized) WindowState = WindowState.Maximized;
-            else if (_previousBounds.Width > 0 && _previousBounds.Height > 0)
+            try
             {
-                Left = _previousBounds.Left; Top = _previousBounds.Top;
-                Width = _previousBounds.Width; Height = _previousBounds.Height;
+                var result = await _activeBrowser.ExecuteScriptAsync(
+                    "window.telaCinema ? window.telaCinema(true) : false;");
+                if (result == "true") EnterCinema();
+                else MessageBox.Show("O modo cinema ainda não está disponível nesta página.",
+                    "Brisa", MessageBoxButton.OK, MessageBoxImage.Information);
+            }
+            catch { }
+        }
+        else
+        {
+            try { await _activeBrowser.ExecuteScriptAsync("window.telaCinema && window.telaCinema(false);"); }
+            catch { }
+            ExitCinema();
+        }
+    }
+
+    private void EnterCinema()
+    {
+        if (_cinema) return;
+        _previousStyle = WindowStyle;
+        _previousState = WindowState;
+        _previousBounds = RestoreBounds;
+        _cinema = true;
+        WindowStyle = WindowStyle.None;
+        WindowState = WindowState.Maximized;
+    }
+
+    private void ExitCinema()
+    {
+        if (!_cinema) return;
+        _cinema = false;
+        WindowState = WindowState.Normal;
+        WindowStyle = _previousStyle == WindowStyle.None
+            ? WindowStyle.SingleBorderWindow : _previousStyle;
+
+        if (_previousState == WindowState.Maximized)
+            WindowState = WindowState.Maximized;
+        else if (_previousBounds.Width > 0 && _previousBounds.Height > 0)
+        {
+            Left = _previousBounds.Left;
+            Top = _previousBounds.Top;
+            Width = _previousBounds.Width;
+            Height = _previousBounds.Height;
+        }
+
+        if (_activeBrowser is not null)
+            _ = _activeBrowser.ExecuteScriptAsync("window.telaCinema && window.telaCinema(false);");
+    }
+
+    private async void Theme_Click(object sender, RoutedEventArgs e)
+    {
+        _settings.LightTheme = !_settings.LightTheme;
+        _settings.Save();
+        ApplyThemeResources();
+
+        foreach (var view in _pages.Values)
+        {
+            view.DefaultBackgroundColor = _settings.LightTheme
+                ? System.Drawing.Color.FromArgb(255, 245, 245, 247)
+                : System.Drawing.Color.FromArgb(255, 10, 10, 13);
+            await ApplyPagePreferencesAsync(view);
+        }
+    }
+
+    private async void Settings_Click(object sender, RoutedEventArgs e)
+    {
+        var dialog = new SettingsWindow(_settings) { Owner = this };
+        if (dialog.ShowDialog() != true) return;
+
+        _settings = dialog.Result;
+        _settings.Save();
+        ApplyThemeResources();
+        TranslateInterface();
+
+        foreach (var view in _pages.Values)
+        {
+            view.ZoomFactor = _settings.Zoom;
+            view.DefaultBackgroundColor = _settings.LightTheme
+                ? System.Drawing.Color.FromArgb(255, 245, 245, 247)
+                : System.Drawing.Color.FromArgb(255, 10, 10, 13);
+            await ApplyPagePreferencesAsync(view);
+        }
+
+        await PreloadConfiguredSectionsAsync();
+    }
+
+    private void ApplyThemeResources()
+    {
+        var resources = Application.Current.Resources;
+        resources["WindowBackground"] = Brush(_settings.LightTheme ? "#F5F5F7" : "#111216");
+        resources["SurfaceBackground"] = Brush(_settings.LightTheme ? "#FFFFFF" : "#1B1C22");
+        resources["DividerBrush"] = Brush(_settings.LightTheme ? "#E4E4E7" : "#30323A");
+        resources["AccentBrush"] = Brush(_settings.LightTheme ? "#4777B8" : "#719DD6");
+        resources["TextBrush"] = Brush(_settings.LightTheme ? "#202127" : "#F1F1F4");
+        resources["ButtonBackground"] = Brush(_settings.LightTheme ? "#F0F1F3" : "#292B32");
+        resources["ButtonHoverBackground"] = Brush(_settings.LightTheme ? "#E1E5EB" : "#373A44");
+        ThemeButton.Content = _settings.LightTheme ? "☾" : "☼";
+        BrowserHost.Background = Brush(_settings.LightTheme ? "#F5F5F7" : "#0A0A0D");
+        UpdateTabHighlight();
+    }
+
+    private static SolidColorBrush Brush(string value) =>
+        new((Color)ColorConverter.ConvertFromString(value));
+
+    private void TranslateInterface()
+    {
+        SubscriptionsButton.Content = Text("Inscrições", "Subscriptions", "Suscripciones");
+        WatchLaterButton.Content = Text("Assistir mais tarde", "Watch later", "Ver más tarde");
+        RecommendationsButton.Content = Text("Indicações", "Recommended", "Recomendados");
+        HistoryButton.Content = Text("Histórico", "History", "Historial");
+        PlaylistsButton.Content = Text("Playlists", "Playlists", "Listas");
+        ChannelsButton.Content = Text("Canais", "Channels", "Canales");
+        MusicButton.Content = Text("Música", "Music", "Música");
+        SearchButton.Content = Text("Buscar", "Search", "Buscar");
+        SearchBox.ToolTip = Text("Buscar no YouTube", "Search YouTube", "Buscar en YouTube");
+        CinemaButton.Content = Text("Cinema", "Cinema", "Cine");
+        BackButton.ToolTip = Text("Voltar", "Back", "Atrás");
+        ForwardButton.ToolTip = Text("Avançar", "Forward", "Adelante");
+    }
+
+    private string Text(string pt, string en, string es) => _settings.Language switch
+    {
+        "en" => en,
+        "es" => es,
+        _ => pt
+    };
+
+    private void UpdateTabHighlight()
+    {
+        var active = _activeSection switch
+        {
+            "subscriptions" => SubscriptionsButton,
+            "watchlater" => WatchLaterButton,
+            "recommendations" => RecommendationsButton,
+            "history" => HistoryButton,
+            "playlists" => PlaylistsButton,
+            "channels" => ChannelsButton,
+            "music" => MusicButton,
+            _ => SubscriptionsButton
+        };
+
+        foreach (var button in new[]
+        {
+            SubscriptionsButton, WatchLaterButton, RecommendationsButton,
+            HistoryButton, PlaylistsButton, ChannelsButton, MusicButton
+        })
+            button.Background = button == active
+                ? Brush(_settings.LightTheme ? "#DCE8F7" : "#35475F")
+                : Brush(_settings.LightTheme ? "#F0F1F3" : "#292B32");
+    }
+
+    private void MainWindow_SizeChanged(object sender, SizeChangedEventArgs e) => ApplyPageLayoutToAll();
+
+    private void MainWindow_PreviewKeyDown(object sender, KeyEventArgs e)
+    {
+        if ((Keyboard.Modifiers & ModifierKeys.Control) != 0)
+        {
+            if (e.Key is Key.OemPlus or Key.Add)
+            {
+                ChangeZoom(0.05);
+                e.Handled = true;
+            }
+            else if (e.Key is Key.OemMinus or Key.Subtract)
+            {
+                ChangeZoom(-0.05);
+                e.Handled = true;
+            }
+            else if (e.Key == Key.D0)
+            {
+                _settings.Zoom = 1.0;
+                SaveZoom();
+                e.Handled = true;
             }
         }
+        else if (e.Key == Key.F11)
+        {
+            if (_cinema) ExitCinema();
+            else WindowState = WindowState == WindowState.Maximized
+                ? WindowState.Normal : WindowState.Maximized;
+            e.Handled = true;
+        }
     }
 
-    private void Theme_Click(object sender, RoutedEventArgs e)
+    private void ChangeZoom(double delta)
     {
-        _isDark = !_isDark;
-        Background = new SolidColorBrush(_isDark ? Color.FromRgb(20, 22, 27) : Color.FromRgb(245, 246, 248));
-        _ = Browser.ExecuteScriptAsync($"window.telaTema && window.telaTema({(_isDark ? "false" : "true")});");
+        _settings.Zoom = Math.Clamp(_settings.Zoom + delta, 0.8, 1.4);
+        SaveZoom();
     }
 
-    private void Settings_Click(object sender, RoutedEventArgs e)
+    private void SaveZoom()
     {
-        MessageBox.Show("As configurações completas do Brisa para Windows serão implementadas nas próximas etapas.",
-            "Brisa — Configurações", MessageBoxButton.OK, MessageBoxImage.Information);
+        _settings.Save();
+        foreach (var view in _pages.Values) view.ZoomFactor = _settings.Zoom;
     }
 }
