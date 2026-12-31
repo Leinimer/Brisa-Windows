@@ -3,17 +3,51 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              StartupUri="MainWindow.xaml">
   <Application.Resources>
-    <SolidColorBrush x:Key="WindowBackground" Color="#F5F6F8"/>
+    <SolidColorBrush x:Key="WindowBackground" Color="#F5F5F7"/>
     <SolidColorBrush x:Key="SurfaceBackground" Color="#FFFFFF"/>
-    <SolidColorBrush x:Key="AccentBrush" Color="#2563EB"/>
-    <SolidColorBrush x:Key="TextBrush" Color="#172033"/>
-    <Style TargetType="Button">
-      <Setter Property="Padding" Value="12,7"/>
-      <Setter Property="Margin" Value="3"/>
+    <SolidColorBrush x:Key="DividerBrush" Color="#E4E4E7"/>
+    <SolidColorBrush x:Key="AccentBrush" Color="#4777B8"/>
+    <SolidColorBrush x:Key="TextBrush" Color="#202127"/>
+    <SolidColorBrush x:Key="ButtonBackground" Color="#F0F1F3"/>
+    <SolidColorBrush x:Key="ButtonHoverBackground" Color="#E1E5EB"/>
+
+    <Style TargetType="{x:Type Button}">
+      <Setter Property="Padding" Value="10,7"/>
+      <Setter Property="Margin" Value="2"/>
       <Setter Property="BorderThickness" Value="0"/>
-      <Setter Property="Background" Value="#E9EDF3"/>
-      <Setter Property="Foreground" Value="#172033"/>
+      <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="FontSize" Value="13"/>
       <Setter Property="Cursor" Value="Hand"/>
+      <Setter Property="Focusable" Value="False"/>
+      <Setter Property="Template">
+        <Setter.Value>
+          <ControlTemplate TargetType="{x:Type Button}">
+            <Border x:Name="ButtonBorder" Background="{TemplateBinding Background}"
+                    CornerRadius="7" Padding="{TemplateBinding Padding}">
+              <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+            </Border>
+            <ControlTemplate.Triggers>
+              <Trigger Property="IsMouseOver" Value="True">
+                <Setter TargetName="ButtonBorder" Property="Background" Value="{DynamicResource ButtonHoverBackground}"/>
+              </Trigger>
+              <Trigger Property="IsPressed" Value="True">
+                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.72"/>
+              </Trigger>
+              <Trigger Property="IsEnabled" Value="False">
+                <Setter TargetName="ButtonBorder" Property="Opacity" Value="0.45"/>
+              </Trigger>
+            </ControlTemplate.Triggers>
+          </ControlTemplate>
+        </Setter.Value>
+      </Setter>
+    </Style>
+
+    <Style TargetType="{x:Type TextBox}">
+      <Setter Property="Background" Value="{DynamicResource SurfaceBackground}"/>
+      <Setter Property="Foreground" Value="{DynamicResource TextBrush}"/>
+      <Setter Property="BorderBrush" Value="{DynamicResource DividerBrush}"/>
+      <Setter Property="BorderThickness" Value="1"/>
     </Style>
   </Application.Resources>
 </Application>
