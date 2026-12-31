@@ -1,39 +1,54 @@
 <Window x:Class="Brisa.Windows.MainWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:wv2="clr-namespace:Microsoft.Web.WebView2.Wpf;assembly=Microsoft.Web.WebView2.Wpf"
         Title="Brisa" Width="1440" Height="900" MinWidth="900" MinHeight="600"
-        WindowStartupLocation="CenterScreen" Background="{DynamicResource WindowBackground}">
+        WindowStartupLocation="CenterScreen"
+        Background="{DynamicResource WindowBackground}"
+        PreviewKeyDown="MainWindow_PreviewKeyDown"
+        SizeChanged="MainWindow_SizeChanged">
   <DockPanel LastChildFill="True">
-    <Border DockPanel.Dock="Top" Background="{DynamicResource SurfaceBackground}"
-            BorderBrush="#E3E7ED" BorderThickness="0,0,0,1" Padding="12,8">
+    <Border x:Name="Toolbar" DockPanel.Dock="Top"
+            Background="{DynamicResource SurfaceBackground}"
+            BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1"
+            Padding="10,7">
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/>
           <ColumnDefinition Width="*"/>
           <ColumnDefinition Width="Auto"/>
         </Grid.ColumnDefinitions>
+
         <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-          <Button Content="‹" Width="38" Click="Back_Click" ToolTip="Voltar"/>
-          <Button Content="›" Width="38" Click="Forward_Click" ToolTip="Avançar"/>
-          <Button Content="↻" Width="38" Click="Reload_Click" ToolTip="Recarregar"/>
+          <Button x:Name="BackButton" Content="‹" Width="34" Click="Back_Click" ToolTip="Voltar"/>
+          <Button x:Name="ForwardButton" Content="›" Width="34" Click="Forward_Click" ToolTip="Avançar"/>
+          <Button Content="↻" Width="34" Click="Reload_Click" ToolTip="Recarregar"/>
         </StackPanel>
-        <StackPanel Grid.Column="1" Orientation="Horizontal" HorizontalAlignment="Center">
-          <Button Content="Inscrições" Tag="https://www.youtube.com/feed/subscriptions" Click="Tab_Click"/>
-          <Button Content="Assistir mais tarde" Tag="https://www.youtube.com/playlist?list=WL" Click="Tab_Click"/>
-          <Button Content="Indicações" Tag="https://www.youtube.com/" Click="Tab_Click"/>
-          <Button Content="Histórico" Tag="https://www.youtube.com/feed/history" Click="Tab_Click"/>
-          <Button Content="Playlists" Tag="https://www.youtube.com/feed/playlists" Click="Tab_Click"/>
-          <Button Content="Canais" Tag="https://www.youtube.com/feed/channels" Click="Tab_Click"/>
-          <Button Content="Música" Tag="https://music.youtube.com/" Click="Tab_Click"/>
-        </StackPanel>
-        <StackPanel Grid.Column="2" Orientation="Horizontal">
-          <Button Content="Cinema" Click="Cinema_Click"/>
-          <Button Content="Tema" Click="Theme_Click"/>
-          <Button Content="⚙" Click="Settings_Click" ToolTip="Configurações"/>
+
+        <ScrollViewer Grid.Column="1" HorizontalScrollBarVisibility="Auto"
+                      VerticalScrollBarVisibility="Disabled" CanContentScroll="True">
+          <StackPanel Orientation="Horizontal" HorizontalAlignment="Center">
+            <Button x:Name="SubscriptionsButton" Content="Inscrições" Tag="subscriptions" Click="Tab_Click"/>
+            <Button x:Name="WatchLaterButton" Content="Assistir mais tarde" Tag="watchlater" Click="Tab_Click"/>
+            <Button x:Name="RecommendationsButton" Content="Indicações" Tag="recommendations" Click="Tab_Click"/>
+            <Button x:Name="HistoryButton" Content="Histórico" Tag="history" Click="Tab_Click"/>
+            <Button x:Name="PlaylistsButton" Content="Playlists" Tag="playlists" Click="Tab_Click"/>
+            <Button x:Name="ChannelsButton" Content="Canais" Tag="channels" Click="Tab_Click"/>
+            <Button x:Name="MusicButton" Content="Música" Tag="music" Click="Tab_Click"/>
+          </StackPanel>
+        </ScrollViewer>
+
+        <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+          <TextBox x:Name="SearchBox" Width="170" Height="32" Margin="4,3"
+                   VerticalContentAlignment="Center" Padding="9,2"
+                   ToolTip="Buscar no YouTube" KeyDown="SearchBox_KeyDown"/>
+          <Button x:Name="SearchButton" Content="Buscar" Click="Search_Click"/>
+          <Button x:Name="CinemaButton" Content="Cinema" Click="Cinema_Click"/>
+          <Button x:Name="ThemeButton" Content="☼" Width="36" Click="Theme_Click" ToolTip="Alternar tema"/>
+          <Button Content="⚙" Width="36" Click="Settings_Click" ToolTip="Configurações"/>
         </StackPanel>
       </Grid>
     </Border>
-    <wv2:WebView2 x:Name="Browser" DefaultBackgroundColor="#101114"/>
+
+    <Grid x:Name="BrowserHost" Background="#0A0A0D"/>
   </DockPanel>
 </Window>
