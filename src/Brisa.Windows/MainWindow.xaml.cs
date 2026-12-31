@@ -78,7 +78,7 @@ public partial class MainWindow : Window
                 (document.head || document.documentElement).appendChild(s);
                 return;
               }}
-              if (!/(^|\\.)youtube\\.com$/.test(host)) return;
+              if (!/(^|\.)youtube\.com$/.test(host)) return;
               const TELA_CLARO = false;
               const TELA_SEM_REC = false;
               const TELA_TEXTOS = {{
