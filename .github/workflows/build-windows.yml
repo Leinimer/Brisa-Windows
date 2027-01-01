@@ -46,7 +46,7 @@ jobs:
           BRISA_RELEASE_TOKEN: ${{ secrets.BRISA_RELEASE_TOKEN }}
         run: |
           if ([string]::IsNullOrWhiteSpace($env:BRISA_RELEASE_TOKEN)) {
-            throw "Configure o secret BRISA_RELEASE_TOKEN com um Fine-grained PAT que tenha Contents: Read and write e Workflows: Read and write neste repositório."
+            throw "Configure o secret BRISA_RELEASE_TOKEN com um Fine-grained PAT que tenha Contents: Read and write neste repositório."
           }
           vpk upload github --outputDir Releases --channel win --repoUrl https://github.com/Leinimer/Brisa-Windows --token $env:BRISA_RELEASE_TOKEN --publish --tag "v$env:BRISA_VERSION" --targetCommitish $env:GITHUB_SHA --releaseName "Brisa $env:BRISA_VERSION"
 
