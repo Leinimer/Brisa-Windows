@@ -36,8 +36,17 @@
     }
   };
   aplicarTema();
-  new MutationObserver(aplicarTema).observe(html, { attributes: true, attributeFilter: ['dark', 'tela-claro'] });
-  window.telaTema = (c) => { claro = !!c; aplicarTema(); };
+  // Mantém o estado interno sincronizado quando o tema é alterado pelo
+  // aplicativo nativo ou pelo próprio YouTube. Sem isso, o observer podia
+  // reaplicar o valor antigo e desfazer a mudança solicitada pelo botão.
+  new MutationObserver(() => {
+    claro = html.hasAttribute('tela-claro');
+    aplicarTema();
+  }).observe(html, { attributes: true, attributeFilter: ['dark', 'tela-claro'] });
+  window.telaTema = (c) => {
+    claro = !!c;
+    aplicarTema();
+  };
 
   // coluna "A seguir" na página do vídeo: o Swift põe TELA_SEM_REC; telaRecomendacoes(true/false) troca na hora
   let semRec = typeof TELA_SEM_REC !== 'undefined' && TELA_SEM_REC === true;
