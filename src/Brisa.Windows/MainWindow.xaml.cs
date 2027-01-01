@@ -10,6 +10,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Media;
+using System.Windows.Threading;
 using Velopack;
 using Velopack.Sources;
 
@@ -37,6 +38,7 @@ public partial class MainWindow : Window
     private BrisaSettings _settings = BrisaSettings.Load();
     private bool _cinema;
     private bool _checkingForUpdates;
+    private DispatcherTimer? _updateTimer;
     private WindowStyle _previousStyle;
     private WindowState _previousState;
     private Rect _previousBounds;
@@ -108,12 +110,16 @@ public partial class MainWindow : Window
             await SwitchSectionAsync("subscriptions");
             await PreloadConfiguredSectionsAsync();
 
-            // Verificação automática discreta após a interface principal iniciar.
-            _ = Task.Run(async () =>
+            // Primeira verificação após a interface iniciar e novas verificações
+            // enquanto o aplicativo permanecer aberto (a cada 30 minutos).
+            _ = CheckForUpdatesAfterStartupAsync();
+            _updateTimer = new DispatcherTimer
             {
-                await Task.Delay(TimeSpan.FromSeconds(8));
-                await Dispatcher.InvokeAsync(async () => await CheckForUpdatesAsync(showNoUpdates: false));
-            });
+                Interval = TimeSpan.FromMinutes(30)
+            };
+            _updateTimer.Tick += async (_, _) =>
+                await CheckForUpdatesAsync(showNoUpdates: false);
+            _updateTimer.Start();
         }
         catch (Exception ex)
         {
@@ -372,6 +378,13 @@ public partial class MainWindow : Window
 
         WindowState = _browserPreviousWindowState;
         UpdateLayout();
+    }
+
+    private async Task CheckForUpdatesAfterStartupAsync()
+    {
+        await Task.Delay(TimeSpan.FromSeconds(10));
+        if (!IsLoaded || !IsVisible) return;
+        await CheckForUpdatesAsync(showNoUpdates: false);
     }
 
     private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)
