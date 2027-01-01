@@ -11,12 +11,19 @@ Versão independente para Windows do projeto [Brisa original](https://github.com
 ## Atualização automática
 Cada commit na branch `main` dispara uma compilação Windows. Somente quando a compilação termina com sucesso, o GitHub Actions publica uma nova versão nas GitHub Releases usando Velopack.
 
-O aplicativo verifica atualizações automaticamente ao iniciar e também oferece o botão **Atualizar** na barra superior. Quando encontra uma versão nova, pergunta se deseja instalar; baixa o pacote, valida a integridade e reinicia o Brisa já atualizado.
+O aplicativo verifica atualizações automaticamente ao iniciar e a cada 30 minutos enquanto estiver aberto. Quando encontra uma versão nova, baixa o pacote em segundo plano e oferece reiniciar agora ou deixar a atualização pronta para a próxima abertura. Também há o botão **Atualizar** na barra superior.
 
 - Canal: `win`
 - Repositório de atualizações: [Leinimer/Brisa-Windows Releases](https://github.com/Leinimer/Brisa-Windows/releases)
 - Identificador Velopack: `Brisa`
 - Versão gerada por build: `1.0.RUN_NUMBER`
+
+### Configuração necessária no GitHub
+O workflow publica releases usando o secret `BRISA_RELEASE_TOKEN`. Crie um Fine-grained Personal Access Token limitado a este repositório com:
+- **Contents: Read and write**
+- **Workflows: Read and write**
+
+Depois, adicione-o em **Settings → Secrets and variables → Actions → New repository secret**, com o nome exato `BRISA_RELEASE_TOKEN`. O token é usado apenas pelo job de publicação e não é incluído no aplicativo. Sem esse secret, a compilação e o pacote de teste são gerados, mas a publicação da atualização é bloqueada pelo GitHub.
 
 As versões são publicadas apenas para commits na `main`; builds de pull request apenas compilam e empacotam para validação, sem publicar atualizações para usuários.
 
