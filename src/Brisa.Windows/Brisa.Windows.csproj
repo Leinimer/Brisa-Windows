@@ -7,6 +7,7 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <AssemblyName>Brisa</AssemblyName>
+    <StartupObject>Brisa.Windows.Program</StartupObject>
     <RootNamespace>Brisa.Windows</RootNamespace>
     <Version>1.0.0</Version>
   </PropertyGroup>
