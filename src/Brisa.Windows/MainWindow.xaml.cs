@@ -388,78 +388,125 @@ public partial class MainWindow : Window
         await CheckForUpdatesAsync(showNoUpdates: false);
     }
 
-    private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)
+    private UpdateManager CreateUpdateManager()
     {
-        if (_pendingUpdate is not null)
-        {
-            var restart = MessageBox.Show(
-                Text("A atualização já foi baixada. Reiniciar o Brisa agora para aplicá-la?", 
-                     "The update is already downloaded. Restart Brisa now to apply it?",
-                     "La actualización ya se descargó. ¿Reiniciar Brisa ahora para aplicarla?"),
-                "Brisa", MessageBoxButton.YesNo, MessageBoxImage.Information);
-            if (restart == MessageBoxResult.Yes)
-                new UpdateManager(new GithubSource("https://github.com/Leinimer/Brisa-Windows", null, false))
-                    .ApplyUpdatesAndRestart(_pendingUpdate);
-            return;
-        }
+        // O pacote é publicado no canal "win". Declarar o mesmo canal aqui
+        // evita que a instalação procure um feed diferente do publicado.
+        var source = new GithubSource(
+            "https://github.com/Leinimer/Brisa-Windows",
+            accessToken: null,
+            prerelease: false);
 
-        await CheckForUpdatesAsync(showNoUpdates: true);
+        return new UpdateManager(
+            source,
+            new UpdateOptions { ExplicitChannel = "win" });
     }
 
-    private async Task CheckForUpdatesAsync(bool showNoUpdates)
+    private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)
     {
-        if (_checkingForUpdates || _pendingUpdate is not null) return;
+        // Ao clicar manualmente, verificar, baixar e aplicar sem outra confirmação.
+        await CheckForUpdatesAsync(showNoUpdates: true, applyImmediately: true);
+    }
+
+    private async Task CheckForUpdatesAsync(bool showNoUpdates, bool applyImmediately = false)
+    {
+        if (_checkingForUpdates) return;
+
         _checkingForUpdates = true;
         UpdateButton.IsEnabled = false;
         UpdateButton.Content = Text("Verificando...", "Checking...", "Comprobando...");
 
+        UpdateManager? manager = null;
+
         try
         {
-            var source = new GithubSource(
-                "https://github.com/Leinimer/Brisa-Windows",
-                accessToken: null,
-                prerelease: false);
-            var manager = new UpdateManager(source);
-            var pending = manager.UpdatePendingRestart;
-            if (pending is not null)
+            manager = CreateUpdateManager();
+
+            if (!manager.IsInstalled || manager.CurrentVersion is null)
             {
-                _pendingUpdate = pending;
-                UpdateButton.Content = Text("Reiniciar para atualizar", "Restart to update", "Reiniciar para actualizar");
                 if (showNoUpdates)
                 {
-                    var restartPending = MessageBox.Show(
-                        Text("Uma atualização já baixada está pronta. Reiniciar o Brisa agora?", 
-                             "A downloaded update is ready. Restart Brisa now?",
-                             "Hay una actualización descargada lista. ¿Reiniciar Brisa ahora?"),
-                        "Brisa", MessageBoxButton.YesNo, MessageBoxImage.Information);
-                    if (restartPending == MessageBoxResult.Yes)
-                        manager.ApplyUpdatesAndRestart(pending);
+                    MessageBox.Show(
+                        Text(
+                            "Esta cópia do Brisa não foi instalada pelo instalador Velopack e não pode receber atualizações automáticas. Para habilitar o atualizador, é necessária uma instalação inicial pelo Brisa-win-Setup.exe.",
+                            "This copy of Brisa was not installed with the Velopack installer and cannot receive automatic updates. An initial installation using Brisa-win-Setup.exe is required to enable the updater.",
+                            "Esta copia de Brisa no se instaló con el instalador Velopack y no puede recibir actualizaciones automáticas. Se requiere una instalación inicial con Brisa-win-Setup.exe para habilitar el actualizador."),
+                        "Brisa", MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
                 return;
             }
 
-            var update = await manager.CheckForUpdatesAsync();
-            if (update is null)
+            var currentVersion = manager.CurrentVersion.ToString();
+            var pending = manager.UpdatePendingRestart;
+
+            if (pending is not null)
             {
-                if (showNoUpdates)
-                    MessageBox.Show(
-                        Text("Você já está usando a versão mais recente do Brisa.",
-                             "You are already using the latest version of Brisa.",
-                             "Ya estás usando la versión más reciente de Brisa."),
-                        "Brisa", MessageBoxButton.OK, MessageBoxImage.Information);
+                _pendingUpdate = pending;
+                UpdateButton.Content = Text(
+                    "Aplicando atualização...", "Applying update...", "Aplicando actualización...");
+
+                if (applyImmediately)
+                {
+                    manager.ApplyUpdatesAndRestart(pending);
+                    return;
+                }
+
+                UpdateButton.Content = Text(
+                    "Atualização pronta — clique para aplicar",
+                    "Update ready — click to apply",
+                    "Actualización lista — pulsa para aplicar");
                 return;
             }
 
-            UpdateButton.Content = Text("Baixando atualização...", "Downloading update...", "Descargando actualización...");
-            await manager.DownloadUpdatesAsync(update);
-            _pendingUpdate = update.TargetFullRelease;
-            UpdateButton.Content = Text("Reiniciar para atualizar", "Restart to update", "Reiniciar para actualizar");
+            _pendingUpdate = null;
+            var update = await manager.CheckForUpdatesAsync();
 
-            var version = update.TargetFullRelease.Version.ToString();
+            if (update is null)
+            {
+                if (showNoUpdates)
+                {
+                    MessageBox.Show(
+                        Text(
+                            $"O Brisa já está na versão {currentVersion}, que é a versão mais recente publicada. Quando uma versão superior for publicada, este botão fará o download e a instalação automaticamente, sem precisar desinstalar o programa.",
+                            $"Brisa is already on version {currentVersion}, which is the latest published version. When a newer version is published, this button will download and install it automatically without uninstalling the program.",
+                            $"Brisa ya está en la versión {currentVersion}, que es la última publicada. Cuando se publique una versión superior, este botón la descargará e instalará automáticamente, sin desinstalar el programa."),
+                        "Brisa", MessageBoxButton.OK, MessageBoxImage.Information);
+                }
+                return;
+            }
+
+            var targetVersion = update.TargetFullRelease.Version.ToString();
+            UpdateButton.Content = Text(
+                $"Baixando {targetVersion} — 0%",
+                $"Downloading {targetVersion} — 0%",
+                $"Descargando {targetVersion} — 0%");
+
+            await manager.DownloadUpdatesAsync(update, progress =>
+            {
+                Dispatcher.BeginInvoke(new Action(() =>
+                {
+                    UpdateButton.Content = Text(
+                        $"Baixando {targetVersion} — {progress}%",
+                        $"Downloading {targetVersion} — {progress}%",
+                        $"Descargando {targetVersion} — {progress}%");
+                }));
+            });
+
+            _pendingUpdate = update.TargetFullRelease;
+
+            if (applyImmediately)
+            {
+                UpdateButton.Content = Text(
+                    "Aplicando atualização...", "Applying update...", "Aplicando actualización...");
+                manager.ApplyUpdatesAndRestart(_pendingUpdate);
+                return;
+            }
+
             var answer = MessageBox.Show(
-                Text($"A versão {version} foi baixada e está pronta. Reiniciar o Brisa agora para aplicar? Se escolher Não, a atualização será aplicada na próxima abertura.",
-                     $"Version {version} has been downloaded and is ready. Restart Brisa now to apply it? If you choose No, it will be applied the next time you open the app.",
-                     $"La versión {version} se descargó y está lista. ¿Reiniciar Brisa ahora para aplicarla? Si eliges No, se aplicará la próxima vez que abras la aplicación."),
+                Text(
+                    $"A versão {targetVersion} foi baixada. O Brisa será fechado e aberto novamente para concluir a atualização. Aplicar agora?",
+                    $"Version {targetVersion} has been downloaded. Brisa will close and reopen to complete the update. Apply now?",
+                    $"La versión {targetVersion} se descargó. Brisa se cerrará y volverá a abrir para completar la actualización. ¿Aplicar ahora?"),
                 Text("Atualização pronta", "Update ready", "Actualización lista"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Information);
@@ -469,29 +516,41 @@ public partial class MainWindow : Window
         }
         catch (Exception ex)
         {
-            // Execuções fora do instalador Velopack (por exemplo, F5 no Visual Studio)
-            // não têm o metadado local necessário para aplicar atualizações.
-            var notInstalled = ex.GetType().Name.Contains("NotInstalled", StringComparison.OrdinalIgnoreCase);
+            try
+            {
+                var logDirectory = Path.Combine(
+                    Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                    "Brisa-Windows");
+                Directory.CreateDirectory(logDirectory);
+                File.AppendAllText(
+                    Path.Combine(logDirectory, "updater.log"),
+                    $"[{DateTimeOffset.Now:O}] {ex}\n");
+            }
+            catch { }
+
             if (showNoUpdates)
             {
-                var message = notInstalled
-                    ? Text("Esta instalação ainda não usa o atualizador automático. Instale uma vez o novo Brisa-Setup gerado pelo GitHub Actions.",
-                           "This installation does not use the automatic updater yet. Install the new Brisa-Setup generated by GitHub Actions once.",
-                           "Esta instalación todavía no usa el actualizador automático. Instala una vez el nuevo Brisa-Setup generado por GitHub Actions.")
-                    : Text($"Não foi possível verificar/instalar atualizações. Confira sua conexão e tente novamente.\n\nDetalhes: {ex.Message}",
-                           $"Could not check/install updates. Check your connection and try again.\n\nDetails: {ex.Message}",
-                           $"No se pudieron comprobar/instalar actualizaciones. Comprueba tu conexión e inténtalo de nuevo.\n\nDetalles: {ex.Message}");
-                MessageBox.Show(message, "Brisa", MessageBoxButton.OK,
-                    notInstalled ? MessageBoxImage.Information : MessageBoxImage.Warning);
+                var message = manager is { IsInstalled: false }
+                    ? Text(
+                        "Esta instalação não foi reconhecida pelo Velopack. Uma instalação inicial pelo instalador oficial é necessária para habilitar as atualizações automáticas.",
+                        "This installation was not recognized by Velopack. An initial installation using the official installer is required to enable automatic updates.",
+                        "Velopack no reconoció esta instalación. Se requiere una instalación inicial con el instalador oficial para habilitar las actualizaciones automáticas.")
+                    : Text(
+                        $"Não foi possível concluir a atualização. Verifique sua conexão e tente novamente.\n\nDetalhes: {ex.Message}",
+                        $"The update could not be completed. Check your connection and try again.\n\nDetails: {ex.Message}",
+                        $"No se pudo completar la actualización. Comprueba tu conexión e inténtalo de nuevo.\n\nDetalles: {ex.Message}");
+
+                MessageBox.Show(message, "Brisa", MessageBoxButton.OK, MessageBoxImage.Warning);
             }
         }
         finally
         {
             _checkingForUpdates = false;
             UpdateButton.IsEnabled = true;
+
             UpdateButton.Content = _pendingUpdate is null
                 ? Text("Atualizar", "Update", "Actualizar")
-                : Text("Reiniciar para atualizar", "Restart to update", "Reiniciar para actualizar");
+                : Text("Aplicar atualização", "Apply update", "Aplicar actualización");
         }
     }
 
