@@ -646,12 +646,15 @@ public partial class MainWindow : Window
 
         try
         {
-            // Atualiza diretamente os atributos do documento, sem depender
-            // exclusivamente da ponte JS interna do script do Brisa.
-            var applyThemeScript = $"(() => {{ const h = document.documentElement; const light = {light}; " +
-                "if (light) { h.removeAttribute('dark'); h.setAttribute('tela-claro', ''); } " +
-                "else { h.setAttribute('dark', ''); h.removeAttribute('tela-claro'); } " +
-                "if (typeof window.telaTema === 'function') window.telaTema(light); })();";
+            // Primeiro atualiza o estado do script do Brisa (quando presente),
+            // depois aplica os atributos nativos como fallback. Isso também cobre
+            // music.youtube.com, que não carrega tela.js.
+            var applyThemeScript = $"(() => {{ const light = {light}; " +
+                "if (typeof window.telaTema === 'function') window.telaTema(light); " +
+                "const h = document.documentElement; " +
+                "if (light) { h.removeAttribute('dark'); h.setAttribute('tela-claro', ''); h.style.colorScheme = 'light'; } " +
+                "else { h.setAttribute('dark', ''); h.removeAttribute('tela-claro'); h.style.colorScheme = 'dark'; } " +
+                "document.documentElement.dataset.brisaTheme = light ? 'light' : 'dark'; })();";
             await view.ExecuteScriptAsync(applyThemeScript);
             await view.ExecuteScriptAsync($"window.telaRecomendacoes && window.telaRecomendacoes({showRecommendations});");
             await view.ExecuteScriptAsync($"window.telaIdioma && window.telaIdioma({JsonSerializer.Serialize(values)});");
