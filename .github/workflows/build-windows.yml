@@ -43,14 +43,18 @@ jobs:
         if: github.event_name == 'push' && github.ref == 'refs/heads/main'
         shell: pwsh
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          BRISA_RELEASE_TOKEN: ${{ secrets.BRISA_RELEASE_TOKEN }}
         run: |
-          vpk upload github --outputDir Releases --channel win --repoUrl https://github.com/Leinimer/Brisa-Windows --token $env:GITHUB_TOKEN --publish --tag "v$env:BRISA_VERSION" --targetCommitish $env:GITHUB_SHA --releaseName "Brisa $env:BRISA_VERSION"
+          if ([string]::IsNullOrWhiteSpace($env:BRISA_RELEASE_TOKEN)) {
+            throw "Configure o secret BRISA_RELEASE_TOKEN com um Fine-grained PAT que tenha Contents: Read and write e Workflows: Read and write neste repositório."
+          }
+          vpk upload github --outputDir Releases --channel win --repoUrl https://github.com/Leinimer/Brisa-Windows --token $env:BRISA_RELEASE_TOKEN --publish --tag "v$env:BRISA_VERSION" --targetCommitish $env:GITHUB_SHA --releaseName "Brisa $env:BRISA_VERSION"
 
       - name: Upload package files for inspection
+        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: Brisa-Velopack-${{ github.run_number }}
           path: Releases/*
-          if-no-files-found: error
+          if-no-files-found: ignore
           retention-days: 30
