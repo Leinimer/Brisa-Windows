@@ -38,6 +38,7 @@ public partial class MainWindow : Window
     private BrisaSettings _settings = BrisaSettings.Load();
     private bool _cinema;
     private bool _checkingForUpdates;
+    private VelopackAsset? _pendingUpdate;
     private DispatcherTimer? _updateTimer;
     private WindowStyle _previousStyle;
     private WindowState _previousState;
@@ -389,12 +390,25 @@ public partial class MainWindow : Window
 
     private async void CheckForUpdates_Click(object sender, RoutedEventArgs e)
     {
+        if (_pendingUpdate is not null)
+        {
+            var restart = MessageBox.Show(
+                Text("A atualização já foi baixada. Reiniciar o Brisa agora para aplicá-la?", 
+                     "The update is already downloaded. Restart Brisa now to apply it?",
+                     "La actualización ya se descargó. ¿Reiniciar Brisa ahora para aplicarla?"),
+                "Brisa", MessageBoxButton.YesNo, MessageBoxImage.Information);
+            if (restart == MessageBoxResult.Yes)
+                new UpdateManager(new GithubSource("https://github.com/Leinimer/Brisa-Windows", null, false))
+                    .ApplyUpdatesAndRestart(_pendingUpdate);
+            return;
+        }
+
         await CheckForUpdatesAsync(showNoUpdates: true);
     }
 
     private async Task CheckForUpdatesAsync(bool showNoUpdates)
     {
-        if (_checkingForUpdates) return;
+        if (_checkingForUpdates || _pendingUpdate is not null) return;
         _checkingForUpdates = true;
         UpdateButton.IsEnabled = false;
         UpdateButton.Content = Text("Verificando...", "Checking...", "Comprobando...");
@@ -406,8 +420,25 @@ public partial class MainWindow : Window
                 accessToken: null,
                 prerelease: false);
             var manager = new UpdateManager(source);
-            var update = await manager.CheckForUpdatesAsync();
+            var pending = manager.UpdatePendingRestart;
+            if (pending is not null)
+            {
+                _pendingUpdate = pending;
+                UpdateButton.Content = Text("Reiniciar para atualizar", "Restart to update", "Reiniciar para actualizar");
+                if (showNoUpdates)
+                {
+                    var restartPending = MessageBox.Show(
+                        Text("Uma atualização já baixada está pronta. Reiniciar o Brisa agora?", 
+                             "A downloaded update is ready. Restart Brisa now?",
+                             "Hay una actualización descargada lista. ¿Reiniciar Brisa ahora?"),
+                        "Brisa", MessageBoxButton.YesNo, MessageBoxImage.Information);
+                    if (restartPending == MessageBoxResult.Yes)
+                        manager.ApplyUpdatesAndRestart(pending);
+                }
+                return;
+            }
 
+            var update = await manager.CheckForUpdatesAsync();
             if (update is null)
             {
                 if (showNoUpdates)
@@ -419,27 +450,29 @@ public partial class MainWindow : Window
                 return;
             }
 
+            UpdateButton.Content = Text("Baixando atualização...", "Downloading update...", "Descargando actualización...");
+            await manager.DownloadUpdatesAsync(update);
+            _pendingUpdate = update.TargetFullRelease;
+            UpdateButton.Content = Text("Reiniciar para atualizar", "Restart to update", "Reiniciar para actualizar");
+
             var version = update.TargetFullRelease.Version.ToString();
             var answer = MessageBox.Show(
-                Text($"A versão {version} do Brisa está disponível. Deseja baixar e instalar agora? O aplicativo será reiniciado.",
-                     $"Brisa version {version} is available. Download and install it now? The app will restart.",
-                     $"La versión {version} de Brisa está disponible. ¿Deseas descargarla e instalarla ahora? La aplicación se reiniciará."),
-                Text("Atualização disponível", "Update available", "Actualización disponible"),
+                Text($"A versão {version} foi baixada e está pronta. Reiniciar o Brisa agora para aplicar? Se escolher Não, a atualização será aplicada na próxima abertura.",
+                     $"Version {version} has been downloaded and is ready. Restart Brisa now to apply it? If you choose No, it will be applied the next time you open the app.",
+                     $"La versión {version} se descargó y está lista. ¿Reiniciar Brisa ahora para aplicarla? Si eliges No, se aplicará la próxima vez que abras la aplicación."),
+                Text("Atualização pronta", "Update ready", "Actualización lista"),
                 MessageBoxButton.YesNo,
                 MessageBoxImage.Information);
 
-            if (answer != MessageBoxResult.Yes) return;
-
-            UpdateButton.Content = Text("Baixando...", "Downloading...", "Descargando...");
-            await manager.DownloadUpdatesAsync(update);
-            manager.ApplyUpdatesAndRestart(update);
+            if (answer == MessageBoxResult.Yes)
+                manager.ApplyUpdatesAndRestart(_pendingUpdate);
         }
         catch (Exception ex)
         {
             // Execuções fora do instalador Velopack (por exemplo, F5 no Visual Studio)
             // não têm o metadado local necessário para aplicar atualizações.
             var notInstalled = ex.GetType().Name.Contains("NotInstalled", StringComparison.OrdinalIgnoreCase);
-            if (showNoUpdates || !notInstalled)
+            if (showNoUpdates)
             {
                 var message = notInstalled
                     ? Text("Esta instalação ainda não usa o atualizador automático. Instale uma vez o novo Brisa-Setup gerado pelo GitHub Actions.",
@@ -456,7 +489,9 @@ public partial class MainWindow : Window
         {
             _checkingForUpdates = false;
             UpdateButton.IsEnabled = true;
-            UpdateButton.Content = Text("Atualizar", "Update", "Actualizar");
+            UpdateButton.Content = _pendingUpdate is null
+                ? Text("Atualizar", "Update", "Actualizar")
+                : Text("Reiniciar para atualizar", "Restart to update", "Reiniciar para actualizar");
         }
     }
 
