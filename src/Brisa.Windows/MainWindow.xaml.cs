@@ -1,4 +1,6 @@
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Windows.Interop;
 using Microsoft.Web.WebView2.Core;
 using Microsoft.Web.WebView2.Wpf;
 using System.Diagnostics;
@@ -35,6 +37,50 @@ public partial class MainWindow : Window
     private WindowStyle _previousStyle;
     private WindowState _previousState;
     private Rect _previousBounds;
+
+    // Estado separado do modo de tela cheia nativo do player do YouTube.
+    private bool _browserFullscreen;
+    private WebView2? _browserFullscreenPage;
+    private WindowStyle _browserPreviousWindowStyle;
+    private WindowState _browserPreviousWindowState;
+    private ResizeMode _browserPreviousResizeMode;
+    private bool _browserPreviousTopmost;
+    private Visibility _browserPreviousToolbarVisibility;
+    private Rect _browserPreviousBounds;
+
+    private const uint MonitorDefaultToNearest = 2;
+    private const uint SwpNoOwnerZOrder = 0x0200;
+    private const uint SwpFrameChanged = 0x0020;
+    private const uint SwpShowWindow = 0x0040;
+    private static readonly IntPtr HwndTopmost = new(-1);
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct NativeRect
+    {
+        public int Left;
+        public int Top;
+        public int Right;
+        public int Bottom;
+    }
+
+    [StructLayout(LayoutKind.Sequential)]
+    private struct MonitorInfo
+    {
+        public int Size;
+        public NativeRect Monitor;
+        public NativeRect Work;
+        public uint Flags;
+    }
+
+    [DllImport("user32.dll")]
+    private static extern IntPtr MonitorFromWindow(IntPtr hwnd, uint flags);
+
+    [DllImport("user32.dll", CharSet = CharSet.Auto)]
+    private static extern bool GetMonitorInfo(IntPtr monitor, ref MonitorInfo info);
+
+    [DllImport("user32.dll", SetLastError = true)]
+    private static extern bool SetWindowPos(
+        IntPtr hwnd, IntPtr insertAfter, int x, int y, int width, int height, uint flags);
 
     public MainWindow()
     {
@@ -96,6 +142,8 @@ public partial class MainWindow : Window
             core.Settings.AreDevToolsEnabled = false;
 #endif
             core.Settings.IsZoomControlEnabled = true;
+            core.ContainsFullScreenElementChanged += (_, _) =>
+                Dispatcher.BeginInvoke(new Action(() => HandleWebViewFullscreenChanged(view)));
             core.NewWindowRequested += (_, e) => HandleNewWindow(view, e);
             core.NavigationStarting += (_, e) => HandleNavigationStarting(e);
             core.WebMessageReceived += (_, e) => HandleWebMessage(view, e);
@@ -177,6 +225,16 @@ public partial class MainWindow : Window
         var section = Sections.FirstOrDefault(x => x.Key == key);
         if (section is null) return;
 
+        if (_browserFullscreen)
+        {
+            if (_browserFullscreenPage?.CoreWebView2 is not null)
+            {
+                try { await _browserFullscreenPage.ExecuteScriptAsync("document.exitFullscreen?.();"); }
+                catch { }
+            }
+            ExitBrowserFullscreen();
+        }
+
         if (_cinema) ExitCinema();
 
         if (_activeBrowser is not null && !ReferenceEquals(_activeBrowser, _pages.GetValueOrDefault(key)))
@@ -216,6 +274,94 @@ public partial class MainWindow : Window
             try { await CreatePageAsync(section); }
             catch { /* Falha em uma aba não deve interromper as demais. */ }
         }
+    }
+
+    // O WebView2 informa quando um elemento HTML (como o player do YouTube)
+    // entra ou sai de tela cheia. O host precisa expandir a janela WPF para o monitor.
+    private void HandleWebViewFullscreenChanged(WebView2 view)
+    {
+        if (!ReferenceEquals(view, _activeBrowser)) return;
+
+        var containsFullscreenElement = view.CoreWebView2?.ContainsFullScreenElement == true;
+        if (containsFullscreenElement)
+            EnterBrowserFullscreen(view);
+        else if (ReferenceEquals(view, _browserFullscreenPage))
+            ExitBrowserFullscreen();
+    }
+
+    private void EnterBrowserFullscreen(WebView2 view)
+    {
+        if (_browserFullscreen) return;
+
+        var hwnd = new WindowInteropHelper(this).Handle;
+        if (hwnd == IntPtr.Zero) return;
+
+        var monitor = MonitorFromWindow(hwnd, MonitorDefaultToNearest);
+        if (monitor == IntPtr.Zero) return;
+
+        var monitorInfo = new MonitorInfo { Size = Marshal.SizeOf<MonitorInfo>() };
+        if (!GetMonitorInfo(monitor, ref monitorInfo)) return;
+
+        _browserPreviousWindowStyle = WindowStyle;
+        _browserPreviousWindowState = WindowState;
+        _browserPreviousResizeMode = ResizeMode;
+        _browserPreviousTopmost = Topmost;
+        _browserPreviousToolbarVisibility = Toolbar.Visibility;
+        _browserPreviousBounds = WindowState == WindowState.Normal
+            ? new Rect(Left, Top, Width, Height)
+            : RestoreBounds;
+        _browserFullscreenPage = view;
+        _browserFullscreen = true;
+
+        // Sem bordas, sem barra superior e acima da barra de tarefas.
+        WindowState = WindowState.Normal;
+        WindowStyle = WindowStyle.None;
+        ResizeMode = ResizeMode.NoResize;
+        Topmost = true;
+        Toolbar.Visibility = Visibility.Collapsed;
+        UpdateLayout();
+
+        var bounds = monitorInfo.Monitor;
+        var positioned = SetWindowPos(
+            hwnd,
+            HwndTopmost,
+            bounds.Left,
+            bounds.Top,
+            bounds.Right - bounds.Left,
+            bounds.Bottom - bounds.Top,
+            SwpNoOwnerZOrder | SwpFrameChanged | SwpShowWindow);
+
+        if (!positioned)
+        {
+            // Plano alternativo: maximiza sem bordas, caso o Windows recuse SetWindowPos.
+            WindowState = WindowState.Maximized;
+        }
+    }
+
+    private void ExitBrowserFullscreen()
+    {
+        if (!_browserFullscreen) return;
+
+        _browserFullscreen = false;
+        _browserFullscreenPage = null;
+
+        // Restaura primeiro o estilo e o tamanho; depois, o estado maximizado/minimizado.
+        WindowState = WindowState.Normal;
+        Toolbar.Visibility = _browserPreviousToolbarVisibility;
+        WindowStyle = _browserPreviousWindowStyle;
+        ResizeMode = _browserPreviousResizeMode;
+        Topmost = _browserPreviousTopmost;
+
+        if (_browserPreviousBounds.Width > 0 && _browserPreviousBounds.Height > 0)
+        {
+            Left = _browserPreviousBounds.Left;
+            Top = _browserPreviousBounds.Top;
+            Width = _browserPreviousBounds.Width;
+            Height = _browserPreviousBounds.Height;
+        }
+
+        WindowState = _browserPreviousWindowState;
+        UpdateLayout();
     }
 
     private void HandleNewWindow(WebView2 source, CoreWebView2NewWindowRequestedEventArgs e)
