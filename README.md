@@ -60,3 +60,6 @@ Observação: execução via Visual Studio/CLI não é uma instalação Velopack
 - O login Google depende das políticas do próprio Google para navegadores incorporados.
 - Mudanças no YouTube podem exigir ajustes nos seletores CSS/JavaScript.
 - A primeira instalação Velopack exige migração única da antiga instalação Inno Setup.
+
+
+A barra superior Liquid Glass permanece posicionada acima da área do YouTube, com os controles sempre visíveis.
