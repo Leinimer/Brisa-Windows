@@ -6,11 +6,16 @@
         Background="{DynamicResource WindowBackground}"
         PreviewKeyDown="MainWindow_PreviewKeyDown"
         SizeChanged="MainWindow_SizeChanged">
-  <DockPanel LastChildFill="True">
-    <Border x:Name="Toolbar" DockPanel.Dock="Top"
-            Background="{DynamicResource SurfaceBackground}"
-            BorderBrush="{DynamicResource DividerBrush}" BorderThickness="0,0,0,1"
+  <Grid ClipToBounds="True">
+    <Grid x:Name="BrowserHost" Background="#0A0A0D"/>
+
+    <Border x:Name="Toolbar" Panel.ZIndex="2" VerticalAlignment="Top"
+            Background="{DynamicResource GlassToolbarBackground}"
+            BorderBrush="{DynamicResource GlassToolbarBorder}" BorderThickness="0,0,0,1"
             Padding="10,7">
+      <Border.Effect>
+        <DropShadowEffect BlurRadius="20" ShadowDepth="3" Opacity="0.28" Color="#000000"/>
+      </Border.Effect>
       <Grid>
         <Grid.ColumnDefinitions>
           <ColumnDefinition Width="Auto"/>
@@ -49,7 +54,5 @@
         </StackPanel>
       </Grid>
     </Border>
-
-    <Grid x:Name="BrowserHost" Background="#0A0A0D"/>
-  </DockPanel>
+  </Grid>
 </Window>
