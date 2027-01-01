@@ -43,6 +43,7 @@
                    ToolTip="Buscar no YouTube" KeyDown="SearchBox_KeyDown"/>
           <Button x:Name="SearchButton" Content="Buscar" Click="Search_Click"/>
           <Button x:Name="CinemaButton" Content="Cinema" Click="Cinema_Click"/>
+          <Button x:Name="UpdateButton" Content="Atualizar" Click="CheckForUpdates_Click" ToolTip="Verificar atualizações do Brisa"/>
           <Button x:Name="ThemeButton" Content="☼" Width="36" Click="Theme_Click" ToolTip="Alternar tema"/>
           <Button Content="⚙" Width="36" Click="Settings_Click" ToolTip="Configurações"/>
         </StackPanel>
