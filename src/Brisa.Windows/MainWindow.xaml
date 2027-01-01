@@ -50,6 +50,9 @@
           <Button x:Name="ThemeButton" Content="☼" Width="36" Click="Theme_Click" ToolTip="Alternar tema"/>
           <Button Content="⚙" Width="36" Click="Settings_Click" ToolTip="Configurações"/>
         </StackPanel>
+        <Border Grid.ColumnSpan="3" VerticalAlignment="Top" Height="24"
+                Background="{DynamicResource GlassToolbarSheen}"
+                IsHitTestVisible="False"/>
       </Grid>
     </Border>
 
