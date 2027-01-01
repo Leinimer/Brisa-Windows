@@ -646,7 +646,13 @@ public partial class MainWindow : Window
 
         try
         {
-            await view.ExecuteScriptAsync($"window.telaTema && window.telaTema({light});");
+            // Atualiza diretamente os atributos do documento, sem depender
+            // exclusivamente da ponte JS interna do script do Brisa.
+            var applyThemeScript = $"(() => {{ const h = document.documentElement; const light = {light}; " +
+                "if (light) { h.removeAttribute('dark'); h.setAttribute('tela-claro', ''); } " +
+                "else { h.setAttribute('dark', ''); h.removeAttribute('tela-claro'); } " +
+                "if (typeof window.telaTema === 'function') window.telaTema(light); })();";
+            await view.ExecuteScriptAsync(applyThemeScript);
             await view.ExecuteScriptAsync($"window.telaRecomendacoes && window.telaRecomendacoes({showRecommendations});");
             await view.ExecuteScriptAsync($"window.telaIdioma && window.telaIdioma({JsonSerializer.Serialize(values)});");
             view.ZoomFactor = _settings.Zoom;
@@ -782,16 +788,29 @@ public partial class MainWindow : Window
 
     private async void Theme_Click(object sender, RoutedEventArgs e)
     {
-        _settings.LightTheme = !_settings.LightTheme;
-        _settings.Save();
-        ApplyThemeResources();
+        if (!ThemeButton.IsEnabled) return;
 
-        foreach (var view in _pages.Values)
+        ThemeButton.IsEnabled = false;
+        try
         {
-            view.DefaultBackgroundColor = _settings.LightTheme
-                ? System.Drawing.Color.FromArgb(255, 245, 245, 247)
-                : System.Drawing.Color.FromArgb(255, 10, 10, 13);
-            await ApplyPagePreferencesAsync(view);
+            _settings.LightTheme = !_settings.LightTheme;
+            _settings.Save();
+
+            ApplyThemeResources();
+            TranslateInterface();
+
+            foreach (var view in _pages.Values)
+            {
+                view.DefaultBackgroundColor = _settings.LightTheme
+                    ? System.Drawing.Color.FromArgb(255, 245, 245, 247)
+                    : System.Drawing.Color.FromArgb(255, 10, 10, 13);
+
+                await ApplyPagePreferencesAsync(view);
+            }
+        }
+        finally
+        {
+            ThemeButton.IsEnabled = true;
         }
     }
 
@@ -819,21 +838,62 @@ public partial class MainWindow : Window
 
     private void ApplyThemeResources()
     {
+        var light = _settings.LightTheme;
         var resources = Application.Current.Resources;
-        resources["WindowBackground"] = Brush(_settings.LightTheme ? "#F5F5F7" : "#111216");
-        resources["SurfaceBackground"] = Brush(_settings.LightTheme ? "#FFFFFF" : "#1B1C22");
-        resources["DividerBrush"] = Brush(_settings.LightTheme ? "#E4E4E7" : "#30323A");
-        resources["AccentBrush"] = Brush(_settings.LightTheme ? "#4777B8" : "#719DD6");
-        resources["TextBrush"] = Brush(_settings.LightTheme ? "#202127" : "#F1F1F4");
-        resources["ButtonBackground"] = Brush(_settings.LightTheme ? "#F0F1F3" : "#292B32");
-        resources["ButtonHoverBackground"] = Brush(_settings.LightTheme ? "#E1E5EB" : "#373A44");
-        ThemeButton.Content = _settings.LightTheme ? "☾" : "☼";
-        BrowserHost.Background = Brush(_settings.LightTheme ? "#F5F5F7" : "#0A0A0D");
+
+        // O fundo da barra usa exatamente a cor-base do tema do YouTube.
+        // O efeito de vidro fica nos reflexos, contorno e botões, não em uma
+        // camada azul/cinza que faça a barra parecer de outra aplicação.
+        resources["WindowBackground"] = Brush(light ? "#F5F5F7" : "#0A0A0D");
+        resources["SurfaceBackground"] = Brush(light ? "#FFFFFF" : "#17171C");
+        resources["DividerBrush"] = Brush(light ? "#E4E4E7" : "#24242B");
+        resources["AccentBrush"] = Brush(light ? "#4777B8" : "#719DD6");
+        resources["TextBrush"] = Brush(light ? "#202127" : "#F1F1F4");
+
+        resources["GlassToolbarBackground"] = VerticalGradient(
+            light ? "#FFFFFF" : "#111115",
+            light ? "#F5F5F7" : "#0A0A0D",
+            light ? "#F5F5F7" : "#0A0A0D");
+        resources["GlassToolbarBorder"] = Brush(light ? "#26000000" : "#26FFFFFF");
+        resources["GlassToolbarSheen"] = VerticalGradient(
+            light ? "#70FFFFFF" : "#18FFFFFF",
+            light ? "#28FFFFFF" : "#08FFFFFF",
+            "#00FFFFFF");
+
+        resources["ButtonBackground"] = Brush(light ? "#E9E9EE" : "#17171C");
+        resources["ButtonHoverBackground"] = Brush(light ? "#DEDEE5" : "#292930");
+        ThemeButton.Content = light ? "☾" : "☀";
+        ThemeButton.ToolTip = light
+            ? Text("Ativar tema escuro", "Enable dark theme", "Activar tema oscuro")
+            : Text("Ativar tema claro", "Enable light theme", "Activar tema claro");
+
+        SearchBox.Background = Brush(light ? "#FFFFFF" : "#17171C");
+        SearchBox.BorderBrush = Brush(light ? "#30000000" : "#30FFFFFF");
+        SearchBox.Foreground = Brush(light ? "#202127" : "#F1F1F4");
+
+        Background = Brush(light ? "#F5F5F7" : "#0A0A0D");
+        BrowserHost.Background = Brush(light ? "#F5F5F7" : "#0A0A0D");
         UpdateTabHighlight();
     }
 
     private static SolidColorBrush Brush(string value) =>
         new((Color)ColorConverter.ConvertFromString(value));
+
+    private static LinearGradientBrush VerticalGradient(string top, string middle, string bottom)
+    {
+        var gradient = new LinearGradientBrush
+        {
+            StartPoint = new Point(0, 0),
+            EndPoint = new Point(0, 1)
+        };
+        gradient.GradientStops.Add(new GradientStop(
+            (Color)ColorConverter.ConvertFromString(top), 0));
+        gradient.GradientStops.Add(new GradientStop(
+            (Color)ColorConverter.ConvertFromString(middle), 0.55));
+        gradient.GradientStops.Add(new GradientStop(
+            (Color)ColorConverter.ConvertFromString(bottom), 1));
+        return gradient;
+    }
 
     private void TranslateInterface()
     {
