@@ -602,7 +602,7 @@ public partial class MainWindow : Window
         var columns = Math.Clamp(
             (int)Math.Floor((BrowserHost.ActualWidth - 112 + 40) / 420),
             1, 6);
-        var top = 0; // A barra Liquid Glass sobrepõe a página; o conteúdo passa por trás dela.
+        var top = Math.Max(48, Toolbar.ActualHeight);
         var script = string.Format(
             CultureInfo.InvariantCulture,
             "document.documentElement.style.setProperty('--tela-colunas','{0}');" +
