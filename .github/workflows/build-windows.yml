@@ -10,6 +10,11 @@ on:
 permissions:
   contents: write
 
+# Evita que builds de commits antigos publiquem versões depois do commit mais novo.
+concurrency:
+  group: brisa-windows-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
     runs-on: windows-latest
